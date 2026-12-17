@@ -2,7 +2,7 @@ import asyncio
 import logging
 from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.memory import MemoryStorage
-from config.config import Config, load_config
+from config import Config, load_config
 import user_handlers
 
 print("Logger loading")
@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 async def main():
     print("Main started")
-    config: Config = load_config('config/.env')
+    config: Config = load_config()
     bot = Bot(token=config.tg_bot.token)
     storage = MemoryStorage()
     logging.basicConfig(

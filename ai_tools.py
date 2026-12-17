@@ -1,10 +1,16 @@
+import logging
+import re
 from datetime import datetime
 from huggingface_hub import InferenceClient
 from database import save_error_data, save_start_downtime, save_end_downtime
-from config.config import Config, load_config
+from config import Config, load_config
 
 
-config: Config = load_config('config/.env')
+logger = logging.getLogger(__name__)
+
+
+config: Config = load_config()
+MODEL_NAME = config.tg_bot.hf_model
 
 client = InferenceClient(
     provider="hf-inference",
@@ -20,7 +26,7 @@ def evaluate_model(prompt):
     ]
 
     completion = client.chat.completions.create(
-        model="google/gemma-2-27b-it",
+        model=MODEL_NAME,
         messages=messages,
         max_tokens=250
     )
@@ -76,16 +82,37 @@ def extract_data_error(text):
     info = answer[2]
     return workshop_num, unit_num, info
 
-def analyze_production_message(text: str) -> dict:
+_SECRET_PATTERNS = (
+    re.compile(r"hf_[A-Za-z0-9_-]+"),
+    re.compile(r"(?i)(bearer\s+)\S+"),
+    re.compile(r"(?i)((?:api[_-]?key|token)\s*[=:]\s*)\S+"),
+)
+
+
+def _redact_secrets(text: str) -> str:
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub(
+            lambda m: m.group(1) + "[redacted]" if m.groups() else "[redacted]",
+            text,
+        )
+    return text
+
+
+def analyze_production_message(text: str) -> str:
     prompt = PROMPT_TEMPLATE.format(input_text=text)
     try:
         message = evaluate_model(prompt)
     except Exception as e:
-        print(f"Ошибка вызова модели {model}: {str(e)}")
-        return {"type": "ошибка", "workshop": "н/д", "unit": "н/д"}
+        logger.warning(
+            "Ошибка вызова модели %s: %s: %s",
+            MODEL_NAME,
+            type(e).__name__,
+            _redact_secrets(str(e)),
+        )
+        return "[Тип: ошибка]\n[Цех: н/д]\n[Агрегат: н/д]"
     return message
 
-def process_response(model_response: str) -> dict:
+def process_response(model_response: str) -> str:
     result = {
         "type": "не определено",
         "workshop": "н/д",
@@ -118,12 +145,16 @@ def process_response(model_response: str) -> dict:
             continue
     if current_info:
         result["info"] = ' '.join(current_info).strip()
+    info = result.get("info", "")
+    event_type = result["type"].strip().strip('"')
+    time_str = datetime.now().strftime("%H:%M:%S")
+    if event_type == "Появление ошибки":
+        save_error_data(result["workshop"], result["unit"], time_str, info)
+    elif event_type == "Начало простоя":
+        save_start_downtime(result["workshop"], result["unit"], time_str)
+    elif event_type == "Устранение простоя":
+        save_end_downtime(result["workshop"], result["unit"], time_str)
+    if current_info:
         return f'[Тип: {result["type"]}]\n[Цех: {result["workshop"]}]\n\n[Агрегат: {result["unit"]}]\n[Информация: {result["info"]}]'
-    if result["type"] == '"Появление ошибки"' or result["type"] == "Появление ошибки":
-        save_error_data(result["workshop"], result["unit"], datetime.now().strftime("%H:%M:%S"), result["info"])
-    elif result["type"] == '"Начало простоя"' or result["type"] == "Начало простоя":
-        save_start_downtime(result["workshop"], result["unit"], datetime.now().strftime("%H:%M:%S"))
-    elif result["type"] == "Устранение простоя" or result["type"] == "Устранение простоя":
-        save_end_downtime(result["workshop"], result["unit"], datetime.now().strftime("%H:%M:%S"))
-    return f'[Тип: {result["type"]}]\n[Цех: {result["workshop"]}]\n[Время: {datetime.now().strftime("%H:%M:%S")}]\n[Агрегат: {result["unit"]}]'
+    return f'[Тип: {result["type"]}]\n[Цех: {result["workshop"]}]\n[Время: {time_str}]\n[Агрегат: {result["unit"]}]'
 

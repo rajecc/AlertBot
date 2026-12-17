@@ -6,9 +6,13 @@ import logging
 from datetime import datetime
 from ai_tools import analyze_production_message, process_response
 from database import get_active_downtimes,get_downtime_report,delete_old_downtimes
+from config import Config, load_config
 
-GROUP_ID = 4643470681
-TARGET_USER_ID = 1685244410
+# GROUP_ID is loaded from .env for compatibility with existing deployments,
+# but no handler currently uses it: messages are forwarded to TARGET_USER_ID.
+config: Config = load_config()
+GROUP_ID = config.tg_bot.group_id
+TARGET_USER_ID = config.tg_bot.target_user_id
 
 # Создаем кнопки для меню
 menu_buttons = [
@@ -82,7 +86,7 @@ async def forward_messages(message: Message, bot: Bot):
     alert_time = datetime.now().strftime("%H:%M:%S")
     author = message.from_user.full_name
     alert = {"text": user_input, "time": alert_time, "author": author}
-    message = analyze_production_message(alert)
+    message = analyze_production_message(alert["text"])
     summary = process_response(message)
     try:
         # Пересылаем сообщение в личку указанному пользователю

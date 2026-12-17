@@ -36,7 +36,7 @@ def save_error_data(workshop_num, unit_num, time, info):
     with sqlite3.connect(DB_PATH) as conn:
         cursor = conn.cursor()
         cursor.execute(
-            "INSERT INTO errors (workshop_num, unit_num, time, info, author) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO errors (workshop_num, unit_num, time, info, author) VALUES (?, ?, ?, ?, NULL)",
             (workshop_num, unit_num, time, info)
         )
         conn.commit()
