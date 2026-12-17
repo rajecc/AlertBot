@@ -1,0 +1,8 @@
+# Runtime SQLite database and its sidecar files (created locally, never committed)
+database.db
+database.db-wal
+database.db-shm
+database.db-journal
+
+# Local secret environment file (tokens must never be committed)
+.env
